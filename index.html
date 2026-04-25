@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>張嘴吃東西遊戲</title>
+<style>
+  body { margin:0; overflow:hidden; background:#111; color:white; text-align:center; }
+  video { display:none; }
+  canvas { position:absolute; top:0; left:0; }
+</style>
+</head>
+
+<body>
+<video id="video" autoplay playsinline></video>
+<canvas id="game"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+// 🎮 玩家
+let player = {
+  x: canvas.width / 2,
+  y: canvas.height - 120,
+  size: 60
+};
+
+let mouthOpen = false;
+let score = 0;
+
+// 🍔 掉落物
+let items = [];
+
+function spawnItem() {
+  items.push({
+    x: Math.random() * canvas.width,
+    y: -20,
+    type: Math.random() < 0.8 ? "food" : "bomb"
+  });
+}
+
+setInterval(spawnItem, 800);
+
+// 📷 開鏡頭
+navigator.mediaDevices.getUserMedia({ video: true })
+.then(stream => video.srcObject = stream);
+
+// 🧠 MediaPipe
+const faceMesh = new FaceMesh({
+  locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+});
+
+faceMesh.setOptions({
+  maxNumFaces:1,
+  refineLandmarks:true
+});
+
+faceMesh.onResults(results => {
+  if (results.multiFaceLandmarks.length > 0) {
+    const lm = results.multiFaceLandmarks[0];
+    const d = Math.abs(lm[13].y - lm[14].y);
+
+    mouthOpen = d > 0.03;
+  }
+});
+
+const camera = new Camera(video, {
+  onFrame: async () => {
+    await faceMesh.send({ image: video });
+  },
+  width: 640,
+  height: 480
+});
+
+camera.start();
+
+// 🎮 遊戲主迴圈
+function gameLoop() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // 玩家（嘴巴）
+  ctx.fillStyle = mouthOpen ? "red" : "white";
+  ctx.beginPath();
+  ctx.arc(player.x, player.y, player.size, 0, Math.PI*2);
+  ctx.fill();
+
+  // 掉落物
+  items.forEach((item, i) => {
+    item.y += 5;
+
+    if (item.type === "food") {
+      ctx.fillStyle = "lime";
+    } else {
+      ctx.fillStyle = "red";
+    }
+
+    ctx.beginPath();
+    ctx.arc(item.x, item.y, 20, 0, Math.PI*2);
+    ctx.fill();
+
+    // 碰撞
+    let dx = item.x - player.x;
+    let dy = item.y - player.y;
+    let dist = Math.sqrt(dx*dx + dy*dy);
+
+    if (dist < player.size && mouthOpen) {
+      if (item.type === "food") {
+        score++;
+      } else {
+        score -= 2;
+      }
+      items.splice(i,1);
+    }
+  });
+
+  // 分數
+  ctx.fillStyle = "white";
+  ctx.font = "30px Arial";
+  ctx.fillText("Score: " + score, 20, 40);
+
+  requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
